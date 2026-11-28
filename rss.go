@@ -92,7 +92,9 @@ func handlerCreateFeed(s *state, cmd command) error {
 	if err != nil {
 		return fmt.Errorf("Error creating feed: %v\n", err)
 	}
-	fmt.Printf("Created Feed: %+v\n", feed)
+
+	fmt.Printf("Created Feed: %v\n", feed.Name)
+	handlerFollow(s, command{name: "follow", args: []string{feed_params.Url}})
 	return nil
 }
 
@@ -124,5 +126,49 @@ func handlerFeeds(s *state, cmd command) error {
 		fmt.Printf("------\n")
 	}
 
+	return nil
+}
+
+func handlerFollow(s *state, cmd command) error {
+	if len(cmd.args) != 1 {
+		return fmt.Errorf("Usage: 'gator follow <feed URL>, received %d arguments (expecting 1)\n", len(cmd.args))
+	}
+	user_id, err := s.db.GetUser(context.Background(), s.cfg.CurrentUserName)
+	if err != nil {
+		return fmt.Errorf("Error matching current user name (%s) to ID: %v\n", s.cfg.CurrentUserName, err)
+	}
+	feed_id, err := s.db.FeedURL(context.Background(), cmd.args[0])
+	if err != nil {
+		return fmt.Errorf("Error matching Feed URL (%s) to ID: %v\n", cmd.args[0], err)
+	}
+
+	follow_row, err := s.db.CreateFeedFollow(context.Background(), database.CreateFeedFollowParams{ID: uuid.New(), CreatedAt: time.Now(), UpdatedAt: time.Now(), UserID: user_id.ID, FeedID: feed_id.ID})
+	if err != nil {
+		return fmt.Errorf("Error creating FeedFollow entry: %v\n", err)
+	}
+
+	fmt.Printf("Created Feedfollow, user: %s following: %s\n", follow_row.UserName, follow_row.FeedName)
+	return nil
+}
+
+func handlerFollowing(s *state, cmd command) error {
+	if len(cmd.args) != 0 {
+		return fmt.Errorf("Usage: 'gator following', received %d arguments (expecting 0)\n", len(cmd.args))
+	}
+
+	user_id, err := s.db.GetUser(context.Background(), s.cfg.CurrentUserName)
+	if err != nil {
+		return fmt.Errorf("Error matching current user (%s) to ID: %v\n", s.cfg.CurrentUserName, err)
+	}
+
+	feedFollows, err := s.db.GetFeedFollowsForUser(context.Background(), user_id.ID)
+	if err != nil {
+		return fmt.Errorf("Error fetching FeedFollows for User ID %v: %v\n", user_id.ID, err)
+	}
+
+	fmt.Printf("Feeds for user: %s\n", s.cfg.CurrentUserName)
+	for i, feed := range feedFollows {
+		fmt.Printf("Feed #%d: %s\n", i+1, feed.FeedName)
+	}
 	return nil
 }
