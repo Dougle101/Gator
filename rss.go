@@ -76,14 +76,9 @@ func handlerAgg(s *state, cmd command) error {
 	return nil
 }
 
-func handlerCreateFeed(s *state, cmd command) error {
+func handlerCreateFeed(s *state, cmd command, user database.User) error {
 	if len(cmd.args) != 2 {
 		return fmt.Errorf("Usage: gator addfeed <Feed Name> <Feed URL>, received %d arguments (expecting 2)", len(cmd.args))
-	}
-
-	user, err := s.db.GetUser(context.Background(), s.cfg.CurrentUserName)
-	if err != nil {
-		return fmt.Errorf("Error fetching user: %v\n", err)
 	}
 
 	feed_params := database.CreateFeedParams{ID: uuid.New(), CreatedAt: time.Now(), UpdatedAt: time.Now(), Name: cmd.args[0], Url: cmd.args[1], UserID: user.ID}
@@ -94,7 +89,7 @@ func handlerCreateFeed(s *state, cmd command) error {
 	}
 
 	fmt.Printf("Created Feed: %v\n", feed.Name)
-	handlerFollow(s, command{name: "follow", args: []string{feed_params.Url}})
+	handlerFollow(s, command{name: "follow", args: []string{feed_params.Url}}, user)
 	return nil
 }
 
@@ -129,20 +124,17 @@ func handlerFeeds(s *state, cmd command) error {
 	return nil
 }
 
-func handlerFollow(s *state, cmd command) error {
+func handlerFollow(s *state, cmd command, user database.User) error {
 	if len(cmd.args) != 1 {
 		return fmt.Errorf("Usage: 'gator follow <feed URL>, received %d arguments (expecting 1)\n", len(cmd.args))
 	}
-	user_id, err := s.db.GetUser(context.Background(), s.cfg.CurrentUserName)
-	if err != nil {
-		return fmt.Errorf("Error matching current user name (%s) to ID: %v\n", s.cfg.CurrentUserName, err)
-	}
+
 	feed_id, err := s.db.FeedURL(context.Background(), cmd.args[0])
 	if err != nil {
 		return fmt.Errorf("Error matching Feed URL (%s) to ID: %v\n", cmd.args[0], err)
 	}
 
-	follow_row, err := s.db.CreateFeedFollow(context.Background(), database.CreateFeedFollowParams{ID: uuid.New(), CreatedAt: time.Now(), UpdatedAt: time.Now(), UserID: user_id.ID, FeedID: feed_id.ID})
+	follow_row, err := s.db.CreateFeedFollow(context.Background(), database.CreateFeedFollowParams{ID: uuid.New(), CreatedAt: time.Now(), UpdatedAt: time.Now(), UserID: user.ID, FeedID: feed_id.ID})
 	if err != nil {
 		return fmt.Errorf("Error creating FeedFollow entry: %v\n", err)
 	}
@@ -151,19 +143,14 @@ func handlerFollow(s *state, cmd command) error {
 	return nil
 }
 
-func handlerFollowing(s *state, cmd command) error {
+func handlerFollowing(s *state, cmd command, user database.User) error {
 	if len(cmd.args) != 0 {
 		return fmt.Errorf("Usage: 'gator following', received %d arguments (expecting 0)\n", len(cmd.args))
 	}
 
-	user_id, err := s.db.GetUser(context.Background(), s.cfg.CurrentUserName)
+	feedFollows, err := s.db.GetFeedFollowsForUser(context.Background(), user.ID)
 	if err != nil {
-		return fmt.Errorf("Error matching current user (%s) to ID: %v\n", s.cfg.CurrentUserName, err)
-	}
-
-	feedFollows, err := s.db.GetFeedFollowsForUser(context.Background(), user_id.ID)
-	if err != nil {
-		return fmt.Errorf("Error fetching FeedFollows for User ID %v: %v\n", user_id.ID, err)
+		return fmt.Errorf("Error fetching FeedFollows for User ID %v: %v\n", user.ID, err)
 	}
 
 	fmt.Printf("Feeds for user: %s\n", s.cfg.CurrentUserName)
