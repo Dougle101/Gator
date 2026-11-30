@@ -153,9 +153,33 @@ func handlerFollowing(s *state, cmd command, user database.User) error {
 		return fmt.Errorf("Error fetching FeedFollows for User ID %v: %v\n", user.ID, err)
 	}
 
-	fmt.Printf("Feeds for user: %s\n", s.cfg.CurrentUserName)
+	if len(feedFollows) == 0 {
+		fmt.Printf("Current user (%s) has not followed any feeds", user.Name)
+		return nil
+	}
+
+	fmt.Printf("Feeds for user: %s\n", user.Name)
 	for i, feed := range feedFollows {
 		fmt.Printf("Feed #%d: %s\n", i+1, feed.FeedName)
 	}
+	return nil
+}
+
+func handlerUnfollow(s *state, cmd command, user database.User) error {
+	if len(cmd.args) != 1 {
+		return fmt.Errorf("Usage: 'gator <Feed URL>', received %d arguments (expecting 1)\n", len(cmd.args))
+	}
+
+	feed, err := s.db.FeedURL(context.Background(), cmd.args[0])
+	if err != nil {
+		return fmt.Errorf("Error fetching Feed ID: %s\n", err)
+	}
+
+	err = s.db.DeleteFeedFollow(context.Background(), database.DeleteFeedFollowParams{UserID: user.ID, FeedID: feed.ID})
+	if err != nil {
+		return fmt.Errorf("Error deleting FeedFollow: %v\n", err)
+	}
+
+	fmt.Printf("User: %s unfollowed feed: %s", user.Name, feed.Name)
 	return nil
 }
