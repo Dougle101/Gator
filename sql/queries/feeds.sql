@@ -4,7 +4,7 @@ VALUES ($1, $2, $3, $4, $5, $6)
 RETURNING *;
 
 -- name: GetFeeds :many
-SELECT name, url, user_id FROM feeds;
+SELECT * FROM feeds;
 
 -- name: FeedURL :one
 SELECT * FROM feeds WHERE url = $1;
@@ -32,3 +32,9 @@ WHERE feed_follows.user_id = $1;
 
 -- name: DeleteFeedFollow :exec
 DELETE FROM feed_follows WHERE user_id = $1 AND feed_id = $2;
+
+-- name: MarkFeedFetched :exec
+UPDATE feeds SET last_fetched_at = $2, updated_at = $2 WHERE id = $1;
+
+-- name: GetNextFeedToFetch :one
+SELECT * FROM feeds ORDER BY last_fetched_at, updated_at ASC NULLS FIRST LIMIT 1;

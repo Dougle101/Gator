@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"database/sql"
 	"encoding/xml"
 	"fmt"
 	"html"
@@ -36,6 +37,7 @@ func fetchFeed(ctx context.Context, feedURL string) (*RSSFeed, error) {
 	}
 	req.Header.Set("User-Agent", "gator")
 
+	fmt.Printf("Requesting feed from '%s'\n", feedURL)
 	res, err := http.DefaultClient.Do(req)
 	if err != nil {
 		return nil, fmt.Errorf("Error sending HTTP request: %v\n", err)
@@ -64,16 +66,52 @@ func fetchFeed(ctx context.Context, feedURL string) (*RSSFeed, error) {
 	return &dec_xml, nil
 }
 
-func handlerAgg(s *state, cmd command) error {
-	feed, err := fetchFeed(context.Background(), "https://www.wagslane.dev/index.xml")
+func scrapeFeeds(s *state) (database.Feed, error) {
+
+	db_feed, err := s.db.GetNextFeedToFetch(context.Background())
 	if err != nil {
-		return err
+		return database.Feed{}, fmt.Errorf("Error finding next feed to fetch: %v\n", err)
 	}
-	fmt.Println(feed.Channel.Title)
-	for _, item := range feed.Channel.Item {
-		fmt.Printf("- %s\n %s\n", item.Title, item.Link)
+
+	err = s.db.MarkFeedFetched(context.Background(), database.MarkFeedFetchedParams{ID: db_feed.ID, LastFetchedAt: sql.NullTime{Time: time.Now(), Valid: true}})
+	if err != nil {
+		return database.Feed{}, fmt.Errorf("Error updating Feed: %v\n", err)
 	}
-	return nil
+
+	return db_feed, nil
+}
+
+func handlerAgg(s *state, cmd command) error {
+
+	if len(cmd.args) != 1 {
+		return fmt.Errorf("Usage: 'gator agg <Time string (e.g. 1m0s)>', received %d arguments (expecting 1)\n", len(cmd.args))
+	}
+
+	between_reqs, err := time.ParseDuration(cmd.args[0])
+	if err != nil {
+		return fmt.Errorf("Usage: 'gator agg <Time string (e.g. 1m0s)>', received improper time string\n")
+	}
+
+	fmt.Printf("Collecting feeds every %s.\n", between_reqs)
+
+	ticker := time.NewTicker(between_reqs)
+	for ; ; <-ticker.C {
+
+		db_feed, err := scrapeFeeds(s)
+		if err != nil {
+			return err
+		}
+
+		feed, err := fetchFeed(context.Background(), db_feed.Url)
+		if err != nil {
+			return err
+		}
+
+		fmt.Println(feed.Channel.Title)
+		for _, item := range feed.Channel.Item {
+			fmt.Printf("- %s\n %s\n", item.Title, item.Link)
+		}
+	}
 }
 
 func handlerCreateFeed(s *state, cmd command, user database.User) error {
