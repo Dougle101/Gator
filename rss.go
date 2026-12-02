@@ -44,6 +44,10 @@ func fetchFeed(ctx context.Context, feedURL string) (*RSSFeed, error) {
 	}
 	defer res.Body.Close()
 
+	if res.StatusCode < 200 || res.StatusCode >= 300 {
+		return nil, fmt.Errorf("Error requesting feed: %s\n", res.Status)
+	}
+
 	raw_xml, err := io.ReadAll(res.Body)
 	if err != nil {
 		return nil, fmt.Errorf("Error reading response body: %v\n", err)
@@ -107,9 +111,28 @@ func handlerAgg(s *state, cmd command) error {
 			return err
 		}
 
-		fmt.Println(feed.Channel.Title)
 		for _, item := range feed.Channel.Item {
-			fmt.Printf("- %s\n %s\n", item.Title, item.Link)
+			desc := sql.NullString{String: "", Valid: false}
+			if item.Description != "" {
+				desc.String = item.Description
+				desc.Valid = true
+			}
+
+			pub_date := sql.NullTime{Time: time.Time{}, Valid: false}
+
+			published, err := time.Parse(time.RFC1123Z, item.PubDate)
+			if err == nil {
+				pub_date.Time = published
+				pub_date.Valid = true
+			} else {
+				published, err = time.Parse(time.RFC1123, item.PubDate)
+				if err == nil {
+					pub_date.Time = published
+					pub_date.Valid = true
+				}
+			}
+
+			s.db.CreatePost(context.Background(), database.CreatePostParams{ID: uuid.New(), CreatedAt: time.Now(), UpdatedAt: time.Now(), Title: item.Title, Url: item.Link, Description: desc, PublishedAt: pub_date, FeedID: db_feed.ID})
 		}
 	}
 }
@@ -117,6 +140,11 @@ func handlerAgg(s *state, cmd command) error {
 func handlerCreateFeed(s *state, cmd command, user database.User) error {
 	if len(cmd.args) != 2 {
 		return fmt.Errorf("Usage: gator addfeed <Feed Name> <Feed URL>, received %d arguments (expecting 2)", len(cmd.args))
+	}
+
+	_, err := fetchFeed(context.Background(), cmd.args[1])
+	if err != nil {
+		return fmt.Errorf("Error validating URL: %s", err)
 	}
 
 	feed_params := database.CreateFeedParams{ID: uuid.New(), CreatedAt: time.Now(), UpdatedAt: time.Now(), Name: cmd.args[0], Url: cmd.args[1], UserID: user.ID}
@@ -218,6 +246,6 @@ func handlerUnfollow(s *state, cmd command, user database.User) error {
 		return fmt.Errorf("Error deleting FeedFollow: %v\n", err)
 	}
 
-	fmt.Printf("User: %s unfollowed feed: %s", user.Name, feed.Name)
+	fmt.Printf("User: %s unfollowed feed: %s\n", user.Name, feed.Name)
 	return nil
 }
