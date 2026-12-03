@@ -8,11 +8,12 @@ import (
 )
 
 const cfgFP = ".gatorconfig.json"
+const defaultCFG = `{"db_url":"postgres://postgres:Postgres@localhost:5432/gator?sslmode=disable","current_user_name":""}` /* Confirm Read creates default config with these settings */
 
 func get_fp() (fp string, e error) {
 	fp, err := os.UserHomeDir()
 	if err != nil {
-		return "", fmt.Errorf("Could not find home directory: %v", err)
+		return "", fmt.Errorf("Could not find home directory: %v\n", err)
 	}
 	return filepath.Join(fp, cfgFP), nil
 }
@@ -25,7 +26,7 @@ type Config struct {
 func write(c Config) error {
 	data, err := json.Marshal(c)
 	if err != nil {
-		return fmt.Errorf("Error encoding config into JSON: %v", err)
+		return fmt.Errorf("Error encoding config into JSON: %v\n", err)
 	}
 
 	fp, err := get_fp()
@@ -35,7 +36,7 @@ func write(c Config) error {
 
 	err = os.WriteFile(fp, data, 0o600)
 	if err != nil {
-		return fmt.Errorf("Error writing file: %v\nThis may have caused a partial write, please check file integrity.", err)
+		return fmt.Errorf("Error writing file: %v\nThis may have caused a partial write, please check file integrity (located at %s).\n", err, fp)
 	}
 	return nil
 }
@@ -57,13 +58,21 @@ func Read() (Config, error) {
 
 	conf, err := os.ReadFile(fp)
 	if err != nil {
-		return Config{}, fmt.Errorf("Error reading config file: %v", err)
+		if os.IsNotExist(err) {
+			err = os.WriteFile(fp, []byte(defaultCFG), 0o600)
+			if err != nil {
+				return Config{}, fmt.Errorf("Error creating default config: %v\nCheck for corrupt file at: %s\n", err, fp)
+			}
+			return Config{DbUrl: "postgres://postgres:Postgres@localhost:5432/gator?sslmode=disable", CurrentUserName: ""}, nil /* Check default config settings for variables */
+
+		}
+		return Config{}, fmt.Errorf("Error reading config file: %v\n", err)
 	}
 
 	var dec Config
 	err = json.Unmarshal(conf, &dec)
 	if err != nil {
-		return Config{}, fmt.Errorf("Error decoding config file into struct: %v", err)
+		return Config{}, fmt.Errorf("Error decoding config file into struct: %v\n", err)
 	}
 	return dec, nil
 }
